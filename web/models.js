@@ -6,6 +6,7 @@ export const providers = {
     name: 'Cerebras',
     models: [
       [defaultModel, 'Kimi K3.1 Pro'],
+      ['inkling-2-small', 'Inkling 2 Small (preview)'],
       [gptOssModel, 'GPT-OSS 120B'],
       [qwenModel, 'Qwen 3.8 27B'],
     ],

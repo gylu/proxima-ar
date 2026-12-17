@@ -1616,6 +1616,13 @@ dialog::backdrop {
     height: clamp(195px, 32vh, 290px);
   }
 }
+@media (max-width: 760px) and (orientation: portrait) {
+  .viewer:not(:fullscreen, .expanded) .screen:has(video:not([hidden])) {
+    height: auto;
+    flex: none;
+    aspect-ratio: var(--camera-aspect-ratio);
+  }
+}
 @media (max-width: 450px) {
   [data-view='guide'] .viewer-head h2 {
     position: absolute;

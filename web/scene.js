@@ -84,6 +84,9 @@ export class Scene {
     this.plane.hidden = this.source === 'empty';
     this.image.hidden = this.source === 'camera' || this.source === 'empty';
     this.video.hidden = this.source !== 'camera';
+    if (this.source === 'camera') {
+      this.screen.style.setProperty('--camera-aspect-ratio', `${this.width} / ${this.height}`);
+    }
     this.fit();
     this.onChange();
   }
