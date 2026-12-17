@@ -9,6 +9,7 @@ import { readEvents } from './stream-events.js';
 import { apiFetch, publicDemo } from './api.js';
 import { Walkthrough, replayCommand } from './walkthrough.js';
 import { WalkthroughView, numberRing } from './walkthrough-view.js';
+import { checkControlPhoto } from './control-color.js';
 
 const $ = (id) => document.getElementById(id);
 const logs = [];
@@ -721,6 +722,10 @@ async function ask(event, { repeat = false, voiceFrame, automatic = false, start
       throw new Error('The response did not match this frame. Try again.');
     if (walking && !['new', 'same', 'wait', 'done'].includes(result.stepAction))
       throw new Error('The guide did not return a walkthrough step. Retry this frame.');
+    if (walking && result.target) {
+      result.target = await checkControlPhoto(result, frame.jpeg);
+      if (!current()) return;
+    }
     const step = walking ? walk.save(result, frame, capture.capturedTime) : null;
     if (step) {
       walkView.save(step, frame.frameId);

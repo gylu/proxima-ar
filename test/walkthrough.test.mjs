@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Walkthrough, replayCommand } from '../web/walkthrough.js';
+import { nearbyControl } from '../web/control-color.js';
+
+test('a coarse point outside a named colored control moves onto its pixels only for a unique nearby match', () => {
+  const width = 120, height = 160, pixels = new Uint8Array(width * height * 4);
+  const disk = (cx, cy, radius, rgb) => {
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
+      if (Math.hypot(x + .5 - cx, y + .5 - cy) <= radius) pixels.set(rgb, 4 * (y * width + x));
+  };
+  disk(35, 79, 13, [70, 239, 83]);
+  disk(86, 79, 13, [238, 77, 72]);
+  const point = { label: 'Green START button', x: .345, y: .3665 };
+  assert.deepEqual(nearbyControl(pixels, width, height, point, 'green'), { ...point, x: 35 / width, y: 79 / height });
+  assert.equal(nearbyControl(pixels, width, height, point, 'red'), null);
+  disk(46, 52, 5, [65, 220, 82]);
+  assert.equal(nearbyControl(pixels, width, height, point, 'green'), null);
+});
 
 test('replay commands distinguish saved steps from a new camera question', () => {
   for (const text of ['Repeat the steps.', 'Could you go over the steps again?', 'Can you repeat what to do?',

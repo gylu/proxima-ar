@@ -40,7 +40,7 @@ For voice questions, the backend streams audio to Speech-to-Text. During a walkt
 
 In **Visual guide**, open the camera, enter a question and tap **Start walkthrough**. You can also start first and speak or type your goal. Proxima sends a fresh frame for the latest question about every five seconds, with one question in flight at a time. Each request uses the shared daily allowance. **Stop walkthrough**, leaving the tab, changing the camera source, a completed task, or a request error pauses automatic capture.
 
-Each instruction has a stable step number beside its circle. A new view of the same action becomes the first photo on its step card. Expand **Earlier photos** to see previous views with their own marker positions. If a target cannot be located, its photo has no circle. The history stays in the open tab until you clear it or reload.
+Each instruction has a stable step number beside its circle. For a named colored control, such as a green START button, the browser can center the circle on a single matching colored region near the model’s point in the saved photo. A new view of the same action becomes the first photo on its step card. Expand **Earlier photos** to see previous views with their own marker positions. If a target cannot be located, its photo has no circle. The history stays in the open tab until you clear it or reload.
 
 Tap **Repeat steps**, or say “repeat the steps” or “repeat step two.” Replay pauses automatic capture and reads the saved instructions in order with the browser’s speech synthesis. **Previous** and **Next** also work without audio. Reviewing the photos makes no model requests. A spoken command uses the usual transcription allowance.
 
