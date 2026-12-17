@@ -70,3 +70,17 @@ test('automatic checks are single-shot, stay off before a goal and cannot fire a
   t.mock.timers.tick(10000);
   assert.deepEqual(calls, ['Where is power?']);
 });
+
+test('identical consecutive instructions share a number when the provider calls both new', () => {
+  const walk = new Walkthrough(() => {});
+  const save = (id, question, instruction, label, x) => walk.save({
+    stepAction: 'new', answer: instruction, target: { label, x, y: .49 },
+  }, { frameId: id, jpeg: 'image' + id, question }, '12:30');
+  const q = 'Point to START.';
+  assert.equal(save('a', q, 'Press the green START button.', 'Green START button', .29).number, 1);
+  assert.equal(save('b', q, 'Press the green START button!', 'START', .30).number, 1);
+  assert.deepEqual(walk.steps[0].photos.map(p => p.id), ['b', 'a']);
+  assert.equal(save('c', 'Run the next test.', 'Press the green START button.', 'START', .29).number, 2);
+  assert.equal(save('d', 'Run the next test.', 'Press the highlighted button.', 'Left channel', .23).number, 3);
+  assert.equal(save('e', 'Run the next test.', 'Press the highlighted button.', 'Right channel', .75).number, 4);
+});

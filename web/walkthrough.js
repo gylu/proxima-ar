@@ -31,6 +31,16 @@ export function replayCommand(input) {
   return null;
 }
 
+function sameInstruction(photo, result, question) {
+  if (!photo || photo.question !== question) return false;
+  const normalize = (text) => text.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]+$/, '');
+  if (normalize(photo.answer) !== normalize(result.answer)) return false;
+  const before = photo.target, after = result.target;
+  if (!before || !after) return true;
+  if (before.id && after.id) return before.id === after.id;
+  return normalize(before.label) === normalize(after.label) || Math.hypot(before.x - after.x, before.y - after.y) < .08;
+}
+
 export class Walkthrough {
   constructor(onTick) {
     this.onTick = onTick;
@@ -76,14 +86,16 @@ export class Walkthrough {
     // Only a deliberate same-frame retry can revisit an existing picture.
     let step = this.steps.find((item) => item.photos.some((p) => p.id === frame.frameId));
     if (!step) {
-      step = result.stepAction === 'same' ? this.steps.at(-1) : null;
+      const last = this.steps.at(-1);
+      // Providers sometimes call an unchanged instruction "new" on the next frame.
+      if (result.stepAction === 'same' || sameInstruction(last?.photos[0], result, frame.question)) step = last;
       if (!step) {
         step = { number: this.steps.length + 1, photos: [] };
         this.steps.push(step);
       }
     }
     const photo = { id: frame.frameId, jpeg: frame.jpeg, time: capturedTime,
-      answer: result.answer, target: result.target };
+      question: frame.question, answer: result.answer, target: result.target };
     const index = step.photos.findIndex((p) => p.id === photo.id);
     if (index < 0) step.photos.unshift(photo);
     else step.photos[index] = photo;
