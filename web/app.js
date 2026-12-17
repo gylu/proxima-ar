@@ -7,6 +7,8 @@ import { throughputChart } from './throughput.js';
 import { VoiceInput } from './voice.js';
 import { readEvents } from './stream-events.js';
 import { apiFetch, publicDemo } from './api.js';
+import { Walkthrough, replayCommand } from './walkthrough.js';
+import { WalkthroughView, numberRing } from './walkthrough-view.js';
 
 const $ = (id) => document.getElementById(id);
 const logs = [];
@@ -38,6 +40,9 @@ let flashTimer;
 const throughput = throughputChart();
 const activity = requestActivity(throughput);
 const models = setupModels();
+const walk = new Walkthrough(() => { void ask(null, { automatic: true }); });
+const walkView = new WalkthroughView(walk);
+let walkMessage = '';
 let voiceState = 'idle', voicePrefix = '';
 const spokenQuestion = (text) => [voicePrefix, text].filter(Boolean).join(' ');
 const voice = new VoiceInput({
@@ -53,10 +58,12 @@ const voice = new VoiceInput({
       else if (wasActive && message) activity.finish(message, null, false);
     }
     setWaiting(Boolean(activeRequest));
+    if (stage === 'idle') scheduleWalk();
   },
   transcript(text) { $('question').value = spokenQuestion(text); },
   submit(text, snapshot) {
     if (snapshot.epoch !== scene.epoch) return;
+    if (snapshot.deferred && handleReplayCommand(text)) return;
     const question = spokenQuestion(text);
     $('question').value = question;
     if (question.length > 600) {
@@ -65,7 +72,7 @@ const voice = new VoiceInput({
       activity.finish(message, null, false);
       return;
     }
-    void ask(null, false, snapshot);
+    void ask(null, { voiceFrame: snapshot });
   },
 });
 
@@ -124,8 +131,9 @@ function cancelTurn(message = 'Request cancelled.') {
 }
 function setWaiting(waiting) {
   const busy = waiting || voice.active;
-  $('ask-btn').hidden = busy;
-  $('ask-btn').disabled = busy;
+  const canReplace = activeRequest?.walking && !voice.active;
+  $('ask-btn').hidden = busy && !canReplace;
+  $('ask-btn').disabled = busy && !canReplace;
   $('cancel-btn').hidden = !waiting && voiceState !== 'listening';
   $('cancel-btn').textContent = waiting ? 'Cancel answer' : 'Cancel';
   $('adjust-btn').disabled = waiting;
@@ -143,6 +151,50 @@ function setWaiting(waiting) {
   models.lock(busy);
   $('ask-form').setAttribute('aria-busy', String(waiting));
   for (const el of $('suggestions').children) el.disabled = busy;
+  renderWalkControls();
+}
+
+function renderWalkControls() {
+  const camera = !advanced && scene.source === 'camera';
+  $('walk-controls').hidden = !camera;
+  $('walk-toggle').textContent = walk.running ? 'Stop walkthrough' : 'Start walkthrough';
+  $('walk-toggle').setAttribute('aria-pressed', String(walk.running));
+  $('walk-toggle').disabled = !walk.running && Boolean(activeRequest || voice.active);
+  $('walk-history').hidden = advanced || !walk.steps.length;
+  const status = walk.running
+    ? walk.goal ? 'Checking about every 5 seconds for “' + walk.goal + '”' : 'Walkthrough on. Type a question or tap Speak to begin.'
+    : walkMessage || 'Sends a frame about every 5 seconds for your latest question.';
+  if ($('walk-status').textContent !== status) $('walk-status').textContent = status;
+  $('capture-hint').textContent = walk.running || (!advanced && walk.steps.length)
+    ? 'The square flashes red for each picture. Spoken replay uses your saved steps.'
+    : 'The white square flashes red when Speak or Ask captures a picture.';
+}
+function scheduleWalk() {
+  if (!walk.running || advanced || scene.source !== 'camera' || document.hidden || activeRequest || voice.active) return;
+  walk.schedule();
+}
+function pauseWalk(message, cancel = true) {
+  walk.pause();
+  walkMessage = message;
+  if (cancel && (activeRequest?.walking || voice.active)) {
+    cancelTurn(message);
+    referenceReading();
+  }
+  renderWalkControls();
+}
+function replayWalk(command) {
+  pauseWalk('Walkthrough paused for replay.');
+  if (activeRequest) { cancelTurn(); referenceReading(); }
+  notice();
+  if (!walkView.replay(command)) notice(walk.steps.length ? 'That step has not been recorded.' : 'There are no saved walkthrough steps yet.');
+}
+function handleReplayCommand(text) {
+  if (advanced || (!walk.running && !walk.steps.length)) return false;
+  const command = replayCommand(text);
+  if (command === null) return false;
+  $('question').value = '';
+  replayWalk(command);
+  return true;
 }
 function anchorCode(i) {
   return 'A' + String(i + 1).padStart(2, '0');
@@ -278,6 +330,7 @@ function renderMotion() {
     const category = p ? a.group : 'Looking for part';
     if (card.querySelector('small').textContent !== category)
       card.querySelector('small').textContent = category;
+    numberRing(marker.firstElementChild, !advanced && selected && lastAnswer?.stepNumber, p?.x ?? a.x, p?.y ?? a.y);
     if (p) {
       marker.style.left = (100 * p.x).toFixed(3) + '%';
       marker.style.top = (100 * p.y).toFixed(3) + '%';
@@ -305,6 +358,7 @@ function renderMarkerStatus() {
     $('capture-label').textContent = answer.target.label;
     $('captured-ring').style.left = (answer.target.x * 100) + '%';
     $('captured-ring').style.top = (answer.target.y * 100) + '%';
+    numberRing($('captured-ring'), answer.stepNumber, answer.target.x, answer.target.y);
     capture.dataset.frame = answer.frameId;
   } else if (capture.dataset.frame && capture.dataset.frame !== answer?.frameId) {
     $('captured-photo').removeAttribute('src');
@@ -370,6 +424,8 @@ function renderView() {
 }
 function switchView() {
   if (voice.active) cancelTurn();
+  if (walk.running) pauseWalk('Walkthrough paused when you changed tabs.');
+  walkView.closeReplay();
   advanced = location.hash === '#anchors';
   setMoveMode();
   if (!advanced) {
@@ -384,6 +440,9 @@ function sceneChanged() {
   if (renderEpoch !== scene.epoch) {
     const hadScene = renderEpoch >= 0 && document.body.dataset.empty === 'false';
     renderEpoch = scene.epoch;
+    walk.pause();
+    walkMessage = '';
+    walkView.closeReplay();
     contextId = null;
     lastAnswer = null;
     setMoveMode();
@@ -515,26 +574,38 @@ function captureQuestion(question, snapshot) {
     payload: { ...snapshot.payload, question, excerpts: lastExcerpts } };
 }
 
-async function ask(event, repeat = false, voiceFrame) {
+async function ask(event, { repeat = false, voiceFrame, automatic = false, startGoal } = {}) {
   event?.preventDefault();
-  if (activeRequest || voice.active || (!event && !voiceFrame)) return;
+  if (voice.active) return;
+  if (automatic && (!walk.running || advanced || scene.source !== 'camera' || document.hidden || activeRequest)) return;
   if (repeat && (!savedFrame || savedFrame.epoch !== scene.epoch)) return;
-  const route = questionRoute();
-  if (!route) return;
-  const question = repeat ? savedFrame.payload.question : $('question').value.trim();
+  const question = repeat ? savedFrame.payload.question : automatic ? walk.goal : startGoal ?? $('question').value.trim();
+  if (!automatic && !repeat && handleReplayCommand(question)) return;
   if (!question) {
     notice('Type a question or tap Speak.');
     $('question').focus();
     return;
   }
   if (question.length > 600) { notice('Shorten the question to 600 characters and press Ask.'); return; }
-  if (document.activeElement === $('question')) $('question').blur();
+  const route = questionRoute();
+  if (!route) {
+    if (walk.running) pauseWalk('Walkthrough paused. Check the model settings.');
+    return;
+  }
+  if (activeRequest) {
+    if (activeRequest.walking && !repeat) cancelTurn('Replaced by your latest question.');
+    else return;
+  }
+  walk.disarm();
+  if (walkView.replayIndex >= 0) walkView.closeReplay();
+  if (!automatic && document.activeElement === $('question')) $('question').blur();
   $('voice-status').hidden = true;
   setMoveMode();
   const name = route.name,
     providerName = providers[route.provider].name;
   const controller = new AbortController();
-  const ticket = { controller, epoch: scene.epoch };
+  const walking = repeat ? Boolean(savedFrame.payload.walkthrough) : walk.running && !advanced && scene.source === 'camera';
+  const ticket = { controller, epoch: scene.epoch, walking };
   const start = performance.now();
   activeRequest = ticket;
   const current = () => activeRequest === ticket && scene.epoch === ticket.epoch;
@@ -542,9 +613,15 @@ async function ask(event, repeat = false, voiceFrame) {
   notice();
   let capture;
   try {
-    capture = repeat ? savedFrame : captureQuestion(question, voiceFrame ?? snapshotScene('Ask', route));
+    const trigger = automatic || startGoal !== undefined ? 'Walkthrough' : voiceFrame ? 'Speak' : 'Ask';
+    capture = repeat ? savedFrame : captureQuestion(question, voiceFrame?.payload ? voiceFrame : snapshotScene(trigger, route));
+    if (walking && !repeat) {
+      capture.payload.walkthrough = walk.context();
+      walk.captured(question);
+      renderWalkControls();
+    }
     savedFrame = capture;
-    if (!advanced) {
+    if (!advanced && !walking) {
       lastAnswer = null;
       renderMotion();
     }
@@ -555,7 +632,7 @@ async function ask(event, repeat = false, voiceFrame) {
       activity.line(mapOnly ? 'Reusing the same anchor map and question.'
         : 'Reusing the frame captured at ' + capture.capturedTime + ' and its original question.');
     }
-    if (voiceFrame) activity.line(mapOnly ? 'Transcript ready. Using the anchor map from Speak.'
+    if (voiceFrame) activity.line(voiceFrame.deferred ? 'Transcript ready. Captured the frame for this question.' : mapOnly ? 'Transcript ready. Using the anchor map from Speak.'
       : 'Transcript ready. Using the frame from Speak at ' + capture.capturedTime + '.');
     activity.line('Question · ' + question);
     if (route.allowFallback) activity.line('Automatic fallback to a compatible Cerebras model is allowed.');
@@ -642,6 +719,13 @@ async function ask(event, repeat = false, voiceFrame) {
     if (!current()) return;
     if (result.frameId !== frame.frameId)
       throw new Error('The response did not match this frame. Try again.');
+    if (walking && !['new', 'same', 'wait', 'done'].includes(result.stepAction))
+      throw new Error('The guide did not return a walkthrough step. Retry this frame.');
+    const step = walking ? walk.save(result, frame, capture.capturedTime) : null;
+    if (step) {
+      walkView.save(step, frame.frameId);
+      renderWalkControls();
+    }
     let target = null;
     if (result.target && capture.baseline === scene.baseline) {
       target = result.target.id
@@ -650,7 +734,7 @@ async function ask(event, repeat = false, voiceFrame) {
     }
     scene.selected = target?.id ?? null;
     if (target) showOverlays = true;
-    lastAnswer = { ...result, markerId: target?.id,
+    lastAnswer = { ...result, markerId: target?.id, stepNumber: step?.number,
       cameraFrame: result.target && scene.source === 'camera' ? frame.jpeg : null };
     contextId = result.contextId || null;
     renderAnchors();
@@ -680,7 +764,8 @@ async function ask(event, repeat = false, voiceFrame) {
       ms,
       result.sources || [],
     );
-    if ($('question').value.trim() === question) $('question').value = '';
+    if (!automatic && $('question').value.trim() === question) $('question').value = '';
+    if (walking && result.stepAction === 'done') pauseWalk('Walkthrough complete. Your steps are ready to replay.', false);
   } catch (error) {
     if (!current() || controller.signal.aborted) return;
     if (error.contextId) contextId = error.contextId;
@@ -701,10 +786,13 @@ async function ask(event, repeat = false, voiceFrame) {
       Boolean(capture),
     );
     log(name + ' · request status', question, description, performance.now() - start);
+    if (walking) pauseWalk(error.code === 'daily_limit' ? 'Daily demo limit reached. Your saved steps can still be replayed.'
+      : 'Walkthrough paused after this request. Your saved steps are available.', false);
   } finally {
     if (current()) {
       activeRequest = null;
       setWaiting(false);
+      scheduleWalk();
     }
   }
 }
@@ -756,7 +844,7 @@ function renderConnection() {
     unknown: 'Checking the private cloud service.',
   };
   body.append(node('h3', runtimeLabel()), node('p', info[runtime] || info.offline));
-  body.append(node('p', 'Camera tracking runs in your browser. A frame is sent when you ask a question.'));
+  body.append(node('p', 'Camera tracking runs in your browser. Ask sends one frame. Start walkthrough sends frames about every five seconds until paused.'));
   const test = button(connectedOnce ? 'Check connection' : 'Connect runtime', 'btn secondary', async () => {
     test.disabled = true;
     test.textContent = 'Checking…';
@@ -832,6 +920,7 @@ $('manual-file').onchange = async (e) => {
   }
 };
 $('cancel-btn').onclick = () => {
+  if (walk.running) pauseWalk('Walkthrough paused.', false);
   cancelTurn();
   referenceReading();
 };
@@ -964,23 +1053,50 @@ async function expand() {
 }
 document.querySelectorAll('i[data-icon]').forEach((i) => i.replaceWith(icon(i.dataset.icon)));
 $('ask-form').addEventListener('submit', ask);
+$('walk-toggle').onclick = () => {
+  if (walk.running) { pauseWalk('Walkthrough stopped.'); return; }
+  if (advanced || scene.source !== 'camera' || document.hidden || activeRequest || voice.active) return;
+  const goal = $('question').value.trim() || savedFrame?.payload.question || walk.goal;
+  if (goal && handleReplayCommand(goal)) return;
+  if (!questionRoute()) return;
+  walkView.closeReplay();
+  walkMessage = '';
+  walk.start(goal);
+  renderWalkControls();
+  if (goal) void ask(null, { startGoal: goal });
+  else $('question').focus();
+};
+$('walk-repeat').onclick = () => replayWalk('all');
+$('walk-clear').onclick = () => {
+  pauseWalk('Saved steps cleared.');
+  walk.clear();
+  walkView.clear();
+  if (savedFrame?.payload.walkthrough) { savedFrame = null; activity.reset(); }
+  if (lastAnswer?.stepNumber) { lastAnswer = null; referenceReading(); renderMotion(); }
+  sceneHistory = [];
+  renderWalkControls();
+};
 $('mic-btn').onclick = () => {
   if (voiceState === 'listening') { voice.finish(); return; }
   if (voice.active) { cancelTurn(); return; }
-  const route = questionRoute();
-  if (!route) return;
+  const deferred = !advanced && (walk.running || walk.steps.length > 0);
+  const route = deferred ? null : questionRoute();
+  if (!deferred && !route) return;
+  walkView.closeReplay();
   notice();
   void voice.start(() => {
+    walk.disarm();
     if (activeRequest) {
       if ($('question').value.trim() === savedFrame?.payload.question) $('question').value = '';
       cancelTurn('Replaced by a new voice question.');
       referenceReading();
     }
     voicePrefix = $('question').value.trim();
+    if (deferred) return { epoch: scene.epoch, deferred: true };
     return snapshotScene('Speak', route);
   });
 };
-$('repeat-frame').onclick = (event) => ask(event, true);
+$('repeat-frame').onclick = (event) => ask(event, { repeat: true });
 $('question').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
@@ -1107,12 +1223,17 @@ $('dialog').addEventListener('click', (e) => {
     $('dialog').close();
 });
 window.addEventListener('pagehide', () => {
+  walk.pause();
+  walkView.closeReplay();
   cancelTurn();
   scene.loadId++;
   scene.closeSource();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && voiceState === 'listening') cancelTurn();
+  if (!document.hidden) return;
+  if (walk.running) pauseWalk('Walkthrough paused while this tab was hidden.');
+  walkView.closeReplay();
+  if (voice.active) cancelTurn();
 });
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) scene.showEmpty();

@@ -2030,3 +2030,65 @@ details[open] > summary::after {
   line-height: 1.45;
 }
 #public-allowance[hidden] { display: none; }
+
+.walk-controls, .walk-heading, .walk-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.walk-controls { margin-top: 14px; }
+#walk-status { min-width: 0; overflow-wrap: anywhere; }
+.walk-controls span, .walk-photo figcaption, #replay-status {
+  color: var(--muted);
+  font-size: .84rem;
+}
+#walk-toggle[aria-pressed='true'] { background: #32482c; color: white; border-color: #32482c; }
+.walk-history { border-top: 1px solid var(--line); padding-top: 14px; min-width: 0; scroll-margin-top: 90px; }
+.walk-heading h2 { flex: 1 1 10rem; margin: 0; font-size: 1.15rem; }
+.walk-heading .btn, .walk-buttons .btn, .walk-controls .btn { padding: 7px 12px; }
+.walk-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: 72vh;
+  overflow-y: auto;
+}
+.walk-step, .walk-replay {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f6f8f3;
+  overflow-wrap: anywhere;
+}
+.walk-step + .walk-step, .walk-replay { margin-top: 12px; }
+.walk-step h3, .walk-replay h3 { font-size: .9rem; margin: 0; color: #3f5934; }
+.walk-instruction, #replay-text { margin: 6px 0 10px; }
+.walk-photo { margin: 8px 0 0; }
+.walk-picture { display: table; position: relative; max-width: 100%; margin: 0 auto; }
+.walk-picture img { display: block; max-width: 100%; max-height: 42vh; border-radius: 5px; }
+.walk-photo figcaption { margin: 4px 0 0; text-align: center; }
+.walk-earlier { margin-top: 10px; }
+.walk-earlier summary { width: fit-content; color: #36522d; cursor: pointer; }
+.walk-earlier .walk-picture img { max-height: 32vh; }
+.walk-picture .target-ring { display: block; }
+.target-ring[data-step]::before {
+  content: attr(data-step);
+  position: absolute;
+  left: calc(100% + 3px);
+  bottom: 50%;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
+  border: 2px solid white;
+  border-radius: 6px;
+  box-shadow: 0 1px 3px #0008;
+  background: #a42721;
+  color: white;
+  font: 700 12px/1 var(--mono);
+}
+.target-ring.number-left::before { left: auto; right: calc(100% + 3px); }
+.target-ring.number-below::before { bottom: auto; top: 50%; }

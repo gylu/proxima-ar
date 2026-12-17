@@ -26,6 +26,44 @@ function response(value) {
 }
 const direct = { answer: 'Choose the input source.', target_id: null };
 
+test('walkthroughs ground one instruction in the current photo and request a new step only on evidence', async () => {
+  const previous = { step: 1, instruction: 'Connect the cable.' };
+  const request = readFrame({ ...frame, walkthrough: previous });
+  const turns = [];
+  const guide = createGuide({ runGateway: async (body) => {
+    const context = JSON.parse(body.input[0].content[0].text);
+    turns.push(context);
+    return response(turns.length === 1 ? { answer: 'Turn the blue dial.', step_action: 'new' }
+      : { answer: 'Here.', label: 'Blue dial', bbox_2d: [200, 300, 400, 500] });
+  } });
+  const answer = await guide(request, stop);
+  assert.deepEqual(turns[0].walkthrough, previous);
+  assert.equal(turns[0].question, frame.question);
+  assert.match(turns[1].question, /Turn the blue dial/);
+  assert.equal(turns[1].walkthrough, undefined);
+  assert.equal(answer.stepAction, 'new');
+  assert.deepEqual(answer.target, { id: null, label: 'Blue dial', x: .3, y: .4 });
+});
+
+test('walkthrough waiting and completion cannot mark stale parts or create phantom steps', async () => {
+  const initial = readFrame({ ...frame, walkthrough: { step: 0, instruction: '' } });
+  for (const action of ['wait', 'done', 'same', 'invented']) {
+    let calls = 0;
+    const guide = createGuide({ runGateway: async () => {
+      calls++;
+      return response({ answer: 'Check the cable.', step_action: action, label: 'Cable', x: .4, y: .5 });
+    } });
+    if (action === 'invented') await assert.rejects(guide(initial, stop), { code: 'invalid_reply' });
+    else {
+      const reply = await guide(initial, stop);
+      assert.equal(reply.stepAction, action === 'same' ? 'new' : action);
+      if (action !== 'same') assert.equal(reply.target, null);
+    }
+    assert.equal(calls, 1);
+  }
+  assert.throws(() => readFrame({ ...frame, walkthrough: { step: -1, instruction: 'Old' } }), { code: 'invalid_frame' });
+});
+
 test('a first-turn marker on an unlabelled scene gets a visual localization retry and preserves its answer', async () => {
   const requested = { ...frame, question: 'Please circle the blue knob.' };
   const stages = [], bodies = [];

@@ -187,6 +187,10 @@
               </div>
               <p id="voice-status" class="voice-status" role="status" hidden></p>
               <small id="capture-hint">The white square flashes red when Speak or Ask captures a picture.</small>
+              <div id="walk-controls" class="walk-controls" hidden>
+                <button type="button" id="walk-toggle" class="btn secondary" aria-pressed="false" aria-describedby="walk-status">Start walkthrough</button>
+                <span id="walk-status" role="status">Sends a frame about every 5 seconds for your latest question.</span>
+              </div>
               <small id="public-allowance" hidden>Public demo · 25 questions and 5 minutes of voice shared daily. Resets at 00:00 UTC.</small>
             </form>
             <details id="model-settings" class="model-settings">
@@ -206,6 +210,26 @@
                 </div>
               </div>
             </details>
+            <section id="walk-history" class="walk-history" aria-labelledby="walk-title" hidden>
+              <div class="walk-heading">
+                <h2 id="walk-title">Walkthrough steps</h2>
+                <button type="button" class="btn secondary" id="walk-repeat">Repeat steps</button>
+                <button type="button" class="text-btn" id="walk-clear">Clear steps</button>
+              </div>
+              <div id="walk-replay" class="walk-replay" hidden>
+                <h3 id="replay-title" tabindex="-1"></h3>
+                <div id="replay-frame"></div>
+                <p id="replay-text"></p>
+                <div class="walk-buttons">
+                  <button type="button" class="btn secondary" id="replay-prev">Previous</button>
+                  <button type="button" class="btn secondary" id="replay-next">Next</button>
+                  <button type="button" class="text-btn" id="replay-read">Read aloud</button>
+                  <button type="button" class="text-btn" id="replay-close">Close replay</button>
+                </div>
+                <small id="replay-status" role="status"></small>
+              </div>
+              <ol id="walk-list" class="walk-list" reversed tabindex="0" aria-label="Saved steps, newest first"></ol>
+            </section>
             <section class="request-activity" id="request-activity" aria-label="Request activity" hidden>
               <details id="activity-details" open>
                 <summary>

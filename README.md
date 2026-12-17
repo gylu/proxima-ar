@@ -32,9 +32,17 @@ flowchart TB
     lookup <--->|"Query and excerpts"| docs["Parallel Search MCP<br/>Manufacturer manuals"]
 ```
 
-The camera opens in preview. Pressing **Speak** freezes one picture immediately, before microphone permission or transcription. Pressing **Ask** with a typed question (or submitting it with Enter) freezes one picture at submission. The white square in the upper left flashes red and reads **Frame captured**. Request activity records the action and local time. The token-speed timeline adds a red diamond for each capture. Repeating a question uses the original picture, and **Anchor map only** sends coordinates and labels.
+The camera opens in preview. **Ask** takes a picture at submission. In single-question mode, **Speak** freezes a picture when tapped. The white square flashes red on capture, request activity records the local time, and the token-speed timeline adds a red diamond. **Run same frame again** uses the original picture. **Anchor map only** sends coordinates and labels.
 
-For voice questions, the backend streams audio to Speech-to-Text. When the transcript is ready, the browser sends it with the picture from the initial tap. Cancelling before submission keeps that picture on the device. JSFeat reads small camera images locally while waiting for a target or following a marker. If the model requests a manual, the guidance API retrieves relevant passages and sends them through OpenClaw for a second answer.
+For voice questions, the backend streams audio to Speech-to-Text. During a walkthrough or when saved steps are available in Visual guide, the browser waits for the transcript to distinguish a question from a replay command before taking a picture. JSFeat tracks the live marker locally. If the model requests a manual, the guidance API retrieves relevant passages and sends them through OpenClaw for a second answer.
+
+### Camera walkthrough
+
+In **Visual guide**, open the camera, enter a question and tap **Start walkthrough**. You can also start first and speak or type your goal. Proxima sends a fresh frame for the latest question about every five seconds, with one question in flight at a time. Each request uses the shared daily allowance. **Stop walkthrough**, leaving the tab, changing the camera source, a completed task, or a request error pauses automatic capture.
+
+Each instruction has a stable step number beside its circle. A new view of the same action becomes the first photo on its step card. Expand **Earlier photos** to see previous views with their own marker positions. If a target cannot be located, its photo has no circle. The history stays in the open tab until you clear it or reload.
+
+Tap **Repeat steps**, or say “repeat the steps” or “repeat step two.” Replay pauses automatic capture and reads the saved instructions in order with the browser’s speech synthesis. **Previous** and **Next** also work without audio. Reviewing the photos makes no model requests. A spoken command uses the usual transcription allowance.
 
 ## Public demo and usage limits
 

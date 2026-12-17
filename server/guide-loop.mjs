@@ -115,20 +115,24 @@ export function createGuide({ runGateway, search = findManual, readDetail = quer
           'The model could not finish the answer. Try a more specific question.',
         );
     }
-    const marking = frame.inputMode === 'image' && asksForMarker(frame.question);
+    const walking = result.stepAction === 'new' || result.stepAction === 'same';
+    const marking = frame.inputMode === 'image' && (frame.walkthrough ? walking : asksForMarker(frame.question));
     let locatorUnavailable = false;
-    if (marking && (!result.target?.id || asksForPrintedDetail(frame.question))) {
+    const locatorFrame = walking ? { ...frame, walkthrough: undefined,
+      question: ('Mark the visible part for this instruction: ' + result.answer).slice(0, 600) } : frame;
+    const printedDetail = marking && asksForPrintedDetail(locatorFrame.question);
+    if (marking && (!result.target?.id || printedDetail)) {
       try {
-        const detail = asksForPrintedDetail(frame.question)
-          ? await locatePrintedDetail(frame, inference, readDetail, signal, progress) : undefined;
+        const detail = printedDetail
+          ? await locatePrintedDetail(locatorFrame, inference, readDetail, signal, progress) : undefined;
         if (detail !== undefined) result.target = detail;
         else if (!result.target && !inference?.vision) {
           // A prose-only vision reply gets one more opportunity to locate the part on the same frame.
           progress('locating', {});
-          const locator = inference && { ...inference };
-          const body = buildTurn(frame, { locateOnly: true, lookupStatus: 'finished' });
+          const locator = inference && { ...inference, question: locatorFrame.question };
+          const body = buildTurn(locatorFrame, { locateOnly: true, lookupStatus: 'finished' });
           const second = await runGateway(body, AbortSignal.any([signal, AbortSignal.timeout(15000)]), locator);
-          result.target = parseTurn(second, frame, locator?.vision).target ?? null;
+          result.target = parseTurn(second, locatorFrame, locator?.vision).target ?? null;
         }
       } catch (error) {
         if (signal.aborted) throw signal.reason;

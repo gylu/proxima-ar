@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Walkthrough, replayCommand } from '../web/walkthrough.js';
+
+test('replay commands distinguish saved steps from a new camera question', () => {
+  for (const text of ['Repeat the steps.', 'Could you go over the steps again?', 'Can you repeat what to do?',
+    'Walk me through that again.', 'Please read back the instructions', 'Remind me what I should do.',
+    'What do I do again?', 'Could you say that one more time?'])
+    assert.equal(replayCommand(text), 'all', text);
+  for (const [text, step] of [['Say it again', 'all'], ['Repeat step 2.', 2], ['What was the first step?', 1],
+    ['Repeat the last step', 'last'], ['Can you show me step twenty five?', 25]])
+    assert.equal(replayCommand(text), step, text);
+  for (const text of ['How do I repeat a stitch?', 'Mark the repeat button', 'Repeat the pattern on the other side.', 'Where is the power button?'])
+    assert.equal(replayCommand(text), null, text);
+});
+
+test('a step keeps the newest view first and retains the coordinates from each exact photo', () => {
+  const walk = new Walkthrough(() => {});
+  const save = (id, action, answer, x) => walk.save({ stepAction: action, answer, target: { x, y: .3, label: 'dial' } },
+    { frameId: id, jpeg: 'jpeg' + id, question: 'How do I turn it on?' }, '12:00');
+  assert.deepEqual(walk.context(), { step: 0, instruction: '' });
+  save('a', 'new', 'Press power.', .2);
+  save('b', 'same', 'Press the power button.', .8);
+  assert.deepEqual(walk.context(), { step: 1, instruction: 'Press the power button.' });
+  save('c', 'new', 'Turn the dial.', .4);
+  save('c', 'new', 'Turn the dial clockwise.', .42);
+  assert.equal(save('d', 'wait', 'Aim at the controls.', .5), null);
+  assert.equal(save('e', 'done', 'Complete.', .5), null);
+  assert.deepEqual(walk.steps.map(s => [s.number, s.photos.map(p => [p.id, p.target.x])]),
+    [[1, [['b', .8], ['a', .2]]], [2, [['c', .42]]]]);
+  walk.clear();
+  assert.deepEqual(walk.steps, []);
+});
+
+test('automatic checks are single-shot, stay off before a goal and cannot fire after stopping', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(performance, 'now', () => 1000);
+  const calls = [];
+  const walk = new Walkthrough(q => calls.push(q));
+  walk.start();
+  walk.schedule();
+  t.mock.timers.tick(10000);
+  assert.deepEqual(calls, []);
+  walk.captured('Where is power?');
+  walk.schedule();
+  t.mock.timers.tick(4990);
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(12);
+  t.mock.timers.tick(15000);
+  assert.deepEqual(calls, ['Where is power?']);
+  walk.captured('Where is the dial?');
+  walk.schedule();
+  walk.pause();
+  t.mock.timers.tick(10000);
+  assert.deepEqual(calls, ['Where is power?']);
+});
