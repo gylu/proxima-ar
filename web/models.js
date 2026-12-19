@@ -1,14 +1,16 @@
-export const defaultModel = 'moonshotai-kimi-k3.1-pro-trial';
 export const gptOssModel = 'gpt-oss-120b';
 export const qwenModel = 'qwen-3.8-27b';
+// Kimi runs on Cerebras Dedicated Inference. GPT-OSS 120B is on Shared Inference, so any Cerebras key can start with it.
+export const kimiModel = 'moonshotai-kimi-k3.1-pro-trial';
+export const defaultModel = gptOssModel;
 export const providers = {
   cerebras: {
     name: 'Cerebras',
     models: [
-      [defaultModel, 'Kimi K3.1 Pro'],
-      ['inkling-2-small', 'Inkling 2 Small (preview)'],
       [gptOssModel, 'GPT-OSS 120B'],
+      ['inkling-2-small', 'Inkling 2 Small (preview)'],
       [qwenModel, 'Qwen 3.8 27B'],
+      [kimiModel, 'Kimi K3.1 Pro (dedicated access)'],
     ],
   },
   openai: {

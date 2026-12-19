@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { defaultModel, gptOssModel, qwenModel, providers, totalUsage } from '../web/models.js';
+import { gptOssModel, kimiModel, qwenModel, providers, totalUsage } from '../web/models.js';
 import { GuideError } from './guidance.mjs';
 
 export { totalUsage };
@@ -157,7 +157,7 @@ export async function queryProvider(route, messages, signal, progress, fetcher =
   if (provider === 'openai') Object.assign(body, { max_completion_tokens: 2048, store: false });
   else body.max_tokens = 2048;
   if (stream) body.stream_options = { include_usage: true };
-  if (provider === 'cerebras' && model === defaultModel)
+  if (provider === 'cerebras' && model === kimiModel)
     Object.assign(body, { reasoning_effort: 'low', temperature: 0.2, top_p: 1 });
   if (provider === 'cerebras' && model === gptOssModel)
     Object.assign(body, { reasoning_effort: 'low', response_format: { type: 'json_object' } });
