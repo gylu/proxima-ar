@@ -5,11 +5,11 @@ import { cloudClients } from './cloud.mjs';
 import { createQuota } from './quota.mjs';
 import { publicGateway } from './public.mjs';
 
-const { store, forward } = cloudClients({
+const { store, forward, wake } = cloudClients({
   bucket: process.env.PROXIMA_QUOTA_BUCKET, serviceUrl: process.env.PROXIMA_SERVICE_URL,
   serviceToken: process.env.PROXIMA_SERVICE_TOKEN,
 });
-const handle = publicGateway({ origin: process.env.PROXIMA_PAGES_ORIGIN, quota: createQuota(store), forward });
+const handle = publicGateway({ origin: process.env.PROXIMA_PAGES_ORIGIN, quota: createQuota(store), forward, wake });
 const server = http.createServer(async (req, res) => {
   const stop = new AbortController();
   res.once('close', () => { if (!res.writableEnded) stop.abort(); });

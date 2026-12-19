@@ -54,9 +54,26 @@ function safeReply(response, extra = {}) {
   return new Response(response.body, { status: response.status, headers: { 'Content-Type': type, ...extra } });
 }
 
-export function publicGateway({ origin, quota, forward, today = utcDay }) {
+export function publicGateway({ origin, quota, forward, wake, today = utcDay }) {
   if (!origin || new URL(origin).origin !== origin || !origin.startsWith('https://')) throw new Error('Invalid Pages origin');
-  let activeVoice, guideBusy = false;
+  let activeVoice, guideBusy = false, warming, warmUntil = 0;
+
+  // A page visit starts the private guide before the first question. Visitors share one wake-up request,
+  // and a ready guide is trusted for a minute. Waking uses no daily allowance.
+  function warmGuide() {
+    if (Date.now() < warmUntil) return true;
+    warming ??= (async () => {
+      try {
+        const reply = await wake(AbortSignal.timeout(120000));
+        const ready = reply.ok && contentType(reply) === jsonType && (await reply.json()).runtime === 'ready';
+        if (ready) warmUntil = Date.now() + 60000;
+        else void reply.body?.cancel().catch(() => {});
+        return ready;
+      } catch { return false; }
+      finally { warming = undefined; }
+    })();
+    return warming;
+  }
 
   function closeVoice(s) {
     if (activeVoice !== s) return;
@@ -155,8 +172,9 @@ export function publicGateway({ origin, quota, forward, today = utcDay }) {
       'Access-Control-Allow-Headers': 'Content-Type, X-Proxima-Client, X-Proxima-Voice-Route, Accept',
       'Access-Control-Max-Age': '600',
     } });
+    // If the guide does not confirm in time, a question can still start it on demand.
     if (url.pathname === '/api/status' && request.method === 'GET')
-      return Response.json({ runtime: 'on_demand', harness: 'OpenClaw', model: defaultModel, limits: dailyLimits });
+      return Response.json({ runtime: (await warmGuide()) ? 'ready' : 'on_demand', harness: 'OpenClaw', model: defaultModel, limits: dailyLimits });
     if (request.method !== 'POST' || url.pathname === '/api/status') throw bad(405, 'method', 'Method unavailable.');
     if (request.headers.get('x-proxima-client') !== 'workspace' || request.headers.get('content-type')?.split(';')[0] !== jsonType)
       throw bad(415, 'format', 'A JSON application request is required.');

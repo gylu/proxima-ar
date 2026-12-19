@@ -22,7 +22,11 @@ const cardNodes = new Map();
 const markerNodes = new Map();
 let runtime = 'unknown',
   connectedOnce = false,
-  statusTimer = 0;
+  statusTimer = 0,
+  runtimeCheck,
+  runtimeCheckedAt = 0;
+// A visit starts the cloud service. Checking again within Cloud Run's idle window keeps it warm while this tab is in view.
+const keepWarmMs = 4 * 60000;
 let activeRequest,
   cameraOpening = false,
   showOverlays = true,
@@ -204,7 +208,7 @@ function selectedAnchor() {
   return scene.anchors.find((a) => a.id === scene.selected);
 }
 function showAnswer(result) {
-  const name = modelName(result.provider, result.model) || 'Kimi';
+  const name = modelName(result.provider, result.model) || 'Proxima';
   const byline =
     result.requestedModel && result.requestedModel !== result.model
       ? name + ' · fallback for ' + modelName(result.provider, result.requestedModel)
@@ -493,24 +497,37 @@ function runtimeLabel() {
     }[runtime] || 'Connect runtime'
   );
 }
-async function checkRuntime() {
+function showRuntime() {
+  $('connection-label').textContent = runtimeLabel();
+  $('status-dot').classList.toggle('ready', runtime === 'ready' || runtime === 'on_demand');
+  if (dialogKind === 'connection' && $('dialog').open) renderConnection();
+}
+// The status request starts an idle cloud service and returns when it is ready. Callers share one request.
+function checkRuntime() {
+  return (runtimeCheck ??= loadRuntime().finally(() => {
+    runtimeCheck = undefined;
+  }));
+}
+async function loadRuntime() {
   clearTimeout(statusTimer);
+  if (!['ready', 'on_demand'].includes(runtime)) {
+    runtime = 'starting';
+    showRuntime();
+  }
   try {
-    const r = await apiFetch('status', { signal: AbortSignal.timeout(60000), cache: 'no-store' });
+    const r = await apiFetch('status', { signal: AbortSignal.timeout(130000), cache: 'no-store' });
     if (!r.ok) throw new Error();
     const body = await r.json();
-    if (body.model !== 'moonshotai-kimi-k3.1-pro-trial' || typeof body.runtime !== 'string')
-      throw new Error();
+    if (body.harness !== 'OpenClaw' || typeof body.runtime !== 'string') throw new Error();
     runtime = body.runtime;
-    harnessVersion = body.harness === 'OpenClaw' ? body.version : '';
+    harnessVersion = typeof body.version === 'string' ? body.version : '';
     connectedOnce = true;
   } catch {
     runtime = 'offline';
   }
-  $('connection-label').textContent = runtimeLabel();
-  $('status-dot').classList.toggle('ready', runtime === 'ready' || runtime === 'on_demand');
+  runtimeCheckedAt = performance.now();
+  showRuntime();
   if (runtime === 'starting') statusTimer = setTimeout(checkRuntime, 3500);
-  if (dialogKind === 'connection' && $('dialog').open) renderConnection();
   return runtime;
 }
 function elapsedText(ms) {
@@ -840,8 +857,8 @@ function renderConnection() {
   const info = {
     on_demand: 'The public gateway is available. An accepted question starts the private OpenClaw service when needed.',
     ready:
-      'OpenClaw ' +
-      harnessVersion +
+      'OpenClaw' +
+      (harnessVersion && ' ' + harnessVersion) +
       ' runs in the private cloud service. Each question goes to the provider selected in Model settings. The service can look up manufacturer documentation when the model requests it.',
     starting: 'The private cloud service is starting OpenClaw. This panel updates when it is ready.',
     key_missing: 'The cloud service needs its Cerebras credential.',
@@ -1235,7 +1252,10 @@ window.addEventListener('pagehide', () => {
   scene.closeSource();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) return;
+  if (!document.hidden) {
+    if (performance.now() - runtimeCheckedAt > keepWarmMs) void checkRuntime();
+    return;
+  }
   if (walk.running) pauseWalk('Walkthrough paused while this tab was hidden.');
   walkView.closeReplay();
   if (voice.active) cancelTurn();
@@ -1246,3 +1266,6 @@ window.addEventListener('pageshow', (e) => {
 scene.showEmpty();
 $('public-allowance').hidden = !publicDemo;
 void checkRuntime();
+setInterval(() => {
+  if (!document.hidden) void checkRuntime();
+}, keepWarmMs);
