@@ -51,7 +51,7 @@ test('public requests fail closed before inference on invalid input, exhausted q
   const store = ledger();
   const gateway = publicGateway({ origin, quota: createQuota(store), forward: async () => {
     calls++; return Response.json({ answer: 'Power port', frameId: 'test-frame' });
-  } });
+  }, wake: async () => { throw new Error('guide offline'); } });
   const status = await gateway(request('/api/status'));
   assert.equal((await status.json()).runtime, 'on_demand');
   assert.equal((await gateway(request('/api/guide', {}, { Origin: 'https://elsewhere.example' }))).status, 403);
@@ -67,6 +67,36 @@ test('public requests fail closed before inference on invalid input, exhausted q
   const broken = publicGateway({ origin, quota: createQuota({ read: async () => { throw new Error('storage offline'); } }),
     forward: () => { throw new Error('should not forward'); } });
   assert.equal((await broken(request('/api/guide', question))).status, 503);
+});
+
+test('a page visit wakes the private guide once for concurrent visitors, and an unconfirmed guide stays on demand', async () => {
+  const forward = () => { throw new Error('should not forward'); };
+  const store = ledger();
+  let wakes = 0, release;
+  const starting = new Promise((resolve) => { release = resolve; });
+  const gateway = publicGateway({ origin, quota: createQuota(store), forward, wake: async (signal) => {
+    wakes++; assert.ok(signal instanceof AbortSignal); await starting;
+    return Response.json({ runtime: 'ready', harness: 'OpenClaw', version: '1.2.3' });
+  } });
+  const visits = [gateway(request('/api/status')), gateway(request('/api/status'))];
+  release();
+  for (const visit of visits) {
+    const body = await (await visit).json();
+    assert.equal(body.runtime, 'ready');
+    assert.equal(body.version, undefined);
+  }
+  assert.equal((await (await gateway(request('/api/status'))).json()).runtime, 'ready');
+  assert.equal(wakes, 1);
+  assert.equal(store.objects.size, 0);
+  for (const wake of [
+    async () => { throw new Error('offline'); },
+    async () => Response.json({ runtime: 'unavailable' }),
+    async () => new Response('<html>', { status: 502, headers: { 'Content-Type': 'text/html' } }),
+  ]) {
+    const cold = publicGateway({ origin, quota: createQuota(store), forward, wake });
+    assert.equal((await (await cold(request('/api/status'))).json()).runtime, 'on_demand');
+    assert.equal((await (await cold(request('/api/status'))).json()).runtime, 'on_demand');
+  }
 });
 
 test('voice reserves actual PCM time before forwarding, including the last second; retries are idempotent', async () => {

@@ -53,6 +53,11 @@ export function cloudClients({ bucket, serviceUrl, serviceToken }) {
         return true;
       },
     },
+    // The private status route answers once OpenClaw is ready, so this request starts an idle service.
+    async wake(signal) {
+      return fetch(service.origin + '/api/status', { redirect: 'error', signal,
+        headers: { 'X-Serverless-Authorization': 'Bearer ' + await identity(), 'X-Proxima-Access': serviceToken, Accept: 'application/json' } });
+    },
     async forward(path, body, accept, affinity, signal) {
       if (path !== '/api/guide' && path !== '/api/voice') throw new Error('Unknown internal operation');
       return fetch(service.origin + path, { method: 'POST', redirect: 'error', signal,
