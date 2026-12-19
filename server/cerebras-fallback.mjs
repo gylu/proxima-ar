@@ -1,4 +1,4 @@
-import { defaultModel, gptOssModel, qwenModel } from '../web/models.js';
+import { gptOssModel, kimiModel, qwenModel } from '../web/models.js';
 import { GuideError } from './guidance.mjs';
 import { queryProvider } from './provider.mjs';
 import { asksForMarker } from './grounding.mjs';
@@ -14,7 +14,7 @@ import {
 // Dedicated or trial models may be absent from the public catalog. Require an exact account-listed ID.
 const knownVisionModels = new Set([
   qwenModel,
-  defaultModel,
+  kimiModel,
   'kimi-k3.1-pro',
   'kimi-k3',
   'kimi-k2.7-code',
@@ -53,7 +53,8 @@ async function compatibleModels(key, photo, signal, fetcher) {
   ]);
   const metadata = new Map(catalog.map((item) => [item.id, item]));
   const eligible = account.flatMap(({ id }) => {
-    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,159}$/i.test(id)) return [];
+    // Kimi needs dedicated access. It runs only as the selected model, never as an automatic backup.
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,159}$/i.test(id) || id === kimiModel) return [];
     const item = metadata.get(id);
     if (item?.deprecated === true) return [];
     const vision = item?.capabilities?.vision ?? knownVisionModels.has(id);

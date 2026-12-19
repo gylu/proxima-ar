@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { queryWithFallback } from '../server/cerebras-fallback.mjs';
 import { selectProvider } from '../server/provider.mjs';
-import { defaultModel, gptOssModel as textModel, qwenModel as qwen } from '../web/models.js';
+import { defaultModel, kimiModel, gptOssModel as textModel, qwenModel as qwen } from '../web/models.js';
 import { parseTurn } from '../server/guidance.mjs';
 import { totalUsage } from '../server/provider.mjs';
 
@@ -30,12 +30,12 @@ const description = () =>
   });
 const busy = () =>
   Response.json({ error: { code: 'queue_exceeded' } }, { status: 429, headers: { 'Retry-After': '60' } });
-const route = (consent = true) =>
-  selectProvider({ allowFallback: consent, apiKey: 'account-fixture' }, 'project-fixture');
+const route = (consent = true, model = kimiModel) =>
+  selectProvider({ model, allowFallback: consent, apiKey: 'account-fixture' }, 'project-fixture');
 
 function service(
   complete,
-  account = [textModel, 'retired', qwen, defaultModel],
+  account = [textModel, 'retired', qwen, kimiModel],
   metadata = [
     { id: textModel, capabilities: { vision: false, streaming: true } },
     { id: 'retired', deprecated: true, capabilities: { vision: true } },
@@ -86,13 +86,13 @@ test('Cerebras fallback defaults on, respects opt-out, and a successful primary 
   await assert.rejects(off.run(route(false)), { code: 'busy' });
   assert.deepEqual(off.paths, ['/v1/chat/completions']);
   const on = service(response);
-  assert.equal((await on.run(route())).model, defaultModel);
+  assert.equal((await on.run(route())).model, kimiModel);
   assert.deepEqual(on.paths, ['/v1/chat/completions']);
 });
 
 test('GPT-OSS answers image questions from a key-scoped vision description and reuses it after a manual lookup', async () => {
   const server = service(({ model }) =>
-    model === defaultModel ? busy() : model === qwen ? description() : response(),
+    model === kimiModel ? busy() : model === qwen ? description() : response(),
   );
   const config = route();
   const result = await server.run(config);
@@ -107,7 +107,7 @@ test('GPT-OSS answers image questions from a key-scoped vision description and r
   assert.equal(totalUsage(usage).outputTokens, 15);
   assert.deepEqual(
     server.bodies.map((b) => b.model),
-    [defaultModel, qwen, textModel],
+    [kimiModel, qwen, textModel],
   );
   assert.deepEqual(server.bodies[1].messages.at(-1).content[1], photo[1].content[1]);
   assert.match(server.bodies[1].messages.at(-1).content[0].text, /What color is the board/);
@@ -126,7 +126,7 @@ test('GPT-OSS answers image questions from a key-scoped vision description and r
   assert.ok(
     server.events.some(
       ({ phase, detail }) =>
-        phase === 'fallback' && detail.from === defaultModel && detail.model === textModel,
+        phase === 'fallback' && detail.from === kimiModel && detail.model === textModel,
     ),
   );
   const next = structuredClone(photo);
@@ -134,24 +134,24 @@ test('GPT-OSS answers image questions from a key-scoped vision description and r
   await server.run(config, next);
   assert.deepEqual(
     server.bodies.map((b) => b.model),
-    [defaultModel, qwen, textModel, textModel],
+    [kimiModel, qwen, textModel, textModel],
   );
   assert.match(server.bodies.at(-1).messages.at(-1).content, /Manual page 17/);
   assert.equal(server.paths.filter((p) => p === '/v1/models').length, 1);
-  const anchors = service(({ model }) => (model === defaultModel ? busy() : response()));
+  const anchors = service(({ model }) => (model === kimiModel ? busy() : response()));
   assert.equal((await anchors.run(route(), map)).model, textModel);
   assert.deepEqual(
     anchors.bodies.map((b) => b.model),
-    [defaultModel, textModel],
+    [kimiModel, textModel],
   );
 });
 
 test('a busy marker locator uses a permitted image reader for both detail views, and respects opt-out', async () => {
-  const server = service(({ model }) => model === defaultModel ? busy() : response());
+  const server = service(({ model }) => model === kimiModel ? busy() : response());
   const config = { ...route(), detailLocator: true };
   assert.equal((await server.run(config)).model, qwen);
   assert.equal((await server.run(config)).model, qwen);
-  assert.deepEqual(server.bodies.map((b) => b.model), [defaultModel, qwen, qwen]);
+  assert.deepEqual(server.bodies.map((b) => b.model), [kimiModel, qwen, qwen]);
   assert.ok(server.events.some((e) => e.phase === 'locator_fallback'));
   const off = service(busy);
   await assert.rejects(off.run({ ...route(false), detailLocator: true }), { code: 'busy' });
@@ -162,7 +162,7 @@ test('a stalled primary advances on its own deadline, while cancelling the quest
   const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, 'timeout', (ms) => nativeTimeout(ms === 14000 ? 8 : ms));
   const server = service(async ({ model }, signal) => {
-    if (model === defaultModel) await delay(200, undefined, { signal });
+    if (model === kimiModel) await delay(200, undefined, { signal });
     return response();
   });
   assert.equal((await server.run(route())).model, textModel);
@@ -201,11 +201,11 @@ test('authentication, depleted credit, invalid input and explicit refusals never
 });
 
 test('text-only GPT-OSS can help without a description and the route still limits alternate models', async () => {
-  const noVision = service(busy, [defaultModel, textModel]);
+  const noVision = service(busy, [kimiModel, textModel]);
   await assert.rejects(noVision.run(route()), { code: 'fallback_exhausted' });
   assert.deepEqual(
     noVision.bodies.map((b) => b.model),
-    [defaultModel, textModel],
+    [kimiModel, textModel],
   );
   assert.doesNotMatch(JSON.stringify(noVision.bodies.at(-1)), /base64|image_url/);
   assert.match(noVision.bodies.at(-1).messages.at(-1).content, /"frame_observations":null/);
@@ -218,7 +218,7 @@ test('text-only GPT-OSS can help without a description and the route still limit
   await assert.rejects(allBusy.run(route()), { code: 'fallback_exhausted' });
   assert.deepEqual(
     allBusy.bodies.map((b) => b.model),
-    [defaultModel, qwen, 'vision-b'],
+    [kimiModel, qwen, 'vision-b'],
   );
 });
 
@@ -229,7 +229,7 @@ test('a busy image describer leaves GPT-OSS available and text-only points must 
   assert.deepEqual(result.vision, { model: null, point: null });
   assert.deepEqual(
     server.bodies.map((b) => b.model),
-    [defaultModel, qwen, textModel],
+    [kimiModel, qwen, textModel],
   );
   const envelope = {
     output: [
@@ -255,7 +255,7 @@ test('a busy image describer leaves GPT-OSS available and text-only points must 
 });
 
 test('a key without GPT-OSS can still use its vision alternative; manually selected GPT-OSS respects a disabled checkbox', async () => {
-  const noGpt = service(({ model }) => (model === defaultModel ? busy() : response()), [defaultModel, qwen]);
+  const noGpt = service(({ model }) => (model === kimiModel ? busy() : response()), [kimiModel, qwen]);
   assert.equal((await noGpt.run(route())).model, qwen);
   const direct = service(response);
   const result = await direct.run({ ...route(false), model: textModel });
@@ -263,4 +263,22 @@ test('a key without GPT-OSS can still use its vision alternative; manually selec
   assert.equal(result.vision.model, null);
   assert.deepEqual(direct.paths, ['/v1/chat/completions']);
   assert.doesNotMatch(JSON.stringify(direct.bodies), /base64|image_url/);
+});
+
+test('the default route starts on GPT-OSS 120B and never tries Kimi, even when the key lists it', async () => {
+  const standard = () => selectProvider({ apiKey: 'account-fixture' }, 'project-fixture');
+  assert.equal(defaultModel, textModel);
+  assert.equal(standard().model, textModel);
+  const server = service(({ model }) => (model === qwen ? description() : response()));
+  assert.equal((await server.run(standard())).model, textModel);
+  assert.deepEqual(
+    server.bodies.map((b) => b.model),
+    [qwen, textModel],
+  );
+  const allBusy = service(busy);
+  await assert.rejects(allBusy.run(standard()), { code: 'fallback_exhausted' });
+  assert.deepEqual(
+    allBusy.bodies.map((b) => b.model),
+    [qwen, textModel],
+  );
 });

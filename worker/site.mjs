@@ -1,4 +1,4 @@
-const MODEL = 'moonshotai-kimi-k3.1-pro-trial';
+const MODEL = 'gpt-oss-120b';
 const headers = {
   'Cache-Control': 'private, no-store',
   'X-Content-Type-Options': 'nosniff',
